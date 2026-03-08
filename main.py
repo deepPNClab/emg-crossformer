@@ -4,6 +4,7 @@ import copy
 from pathlib import Path
 import pickle
 import os
+import time
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader
@@ -48,7 +49,8 @@ class SessionTrainer(object):
     def run_session(self):
 
         root_save_path = os.path.join(self.configs['paths']['results'], self.mode)
-        Path(os.path.join(root_save_path, self.model)).mkdir(parents=True, exist_ok=True)
+        Path(os.path.join(root_save_path, self.model, 'model_weights')).mkdir(parents=True, exist_ok=True)
+        Path(os.path.join(root_save_path, self.model, 'performance_dict')).mkdir(parents=True, exist_ok=True)
         fold_name = 'fold' if 'nlnso' in self.mode else 'subject'
 
         root_log_path = os.path.join(self.configs['paths']['logs'], self.mode, self.model)
@@ -61,6 +63,11 @@ class SessionTrainer(object):
         dataset = self._create_dataset()
         augmenter = self._create_augmenter()
         cross_validation_iterator = self._create_cross_validation_iterator()
+        
+        # static elements for each training
+        train_params_dict = self.configs['train'][self.mode]
+        train_loss_func = self._get_loss('train')
+        val_loss_func = self._get_loss('validation')
         
         for n, (train_subjects, val_subjects, test_subjects) in enumerate(cross_validation_iterator):
 
@@ -79,15 +86,17 @@ class SessionTrainer(object):
             val_dataloader = self._create_dataloader(dataset, val_subjects, split='validation')
             test_dataloader = self._create_dataloader(dataset, test_subjects, split='test')
 
-            model = self._initialize_model()
-
-            train_loss_func = self._get_loss('train')
-            val_loss_func = self._get_loss('validation')
-            optimizer = self._get_optimizer(model)
-            train_params_dict = self.configs['train'][self.mode]
             earlystopper = EarlyStopping(
                 patience=train_params_dict['earlystopping']['patience']
             )
+
+            model = self._initialize_model()
+            optimizer = self._get_optimizer(model)
+
+            if self.configs['main']['seed'] is not None:
+                utils._reset_seed(self.configs['main']['seed'])
+            
+            start_training_time = time.time()
             loss_history = train(
                 model                  = model,
                 train_dataloader       = train_dataloader,
@@ -107,10 +116,17 @@ class SessionTrainer(object):
                 log_dir                = log_dir,
                 return_loss_info       = True,
             )
+            end_training_time = time.time()
+
+            if train_params_dict['verbose']:
+                print(f"training completed in {end_training_time - start_training_time:.2f} seconds")
 
             earlystopper.restore_best_weights(model)
             result_dict = self._evaluate_model(model, test_dataloader)
             result_dict['loss_history'] = loss_history
+
+            if train_params_dict['verbose']:
+                print(f"balance accuracy: {result_dict['accuracy_weighted']:.3f}")
 
             model.to(device='cpu')
             model = model.eval()

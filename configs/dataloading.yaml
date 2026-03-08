@@ -20,9 +20,7 @@ preprocessing:
 # to use a specific subset of classes, write them as element of a list
 preloading:
   DB2:
-    subjects:
-      - 1
-      - 2
+    subjects: all
     repetitions: all
     classes: 41
   
