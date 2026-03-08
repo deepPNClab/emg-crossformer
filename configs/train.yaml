@@ -1,0 +1,96 @@
+# use this yaml to set training options
+#
+# subjects indicate the subject to actually use for the evaluation
+# if it is different from all, the given subset will be used
+# note that the subject should not necessary match the subject
+# key in dataloading.yaml, but IT MUST BE a subset of the preloaded subjects
+
+intra-subject:
+  subjects: all
+  repetitions: 
+    train:
+      - 1
+      - 4
+      - 6
+    validation:
+      - 3
+    test:
+      - 2
+      - 5
+
+  batch-size: 128
+  earlystopping:
+    patience: 15
+  optimizer:
+    name: Adam
+    args:
+      lr: 5.0e-5
+  loss:
+    train:
+      name: DynamicConfusionCrossEntropy
+      args:
+        num_classes: 41
+        warmup_epochs: 1
+    validation:
+      name: CrossEntropyLoss
+  epochs: 100 #100
+  amp: true
+  max_norm: 1.0e-1
+  log_to_tensorboard: true
+  verbose: true
+
+inter-subject-loso:
+  subjects: all
+  repetitions: 
+    train: all
+    validation: all
+    test: all
+
+  batch-size: 128
+  earlystopping:
+    patience: 15
+  optimizer:
+    name: Adam
+    args:
+      lr: 5.0e-5
+  loss:
+    train:
+      name: DynamicConfusionCrossEntropy
+      args:
+        num_classes: 41
+        warmup_epochs: 1
+    validation:
+      name: CrossEntropyLoss
+  epochs: 100 #100
+  amp: true
+  max_norm: 1.0e-1
+  log_to_tensorboard: true
+  verbose: true
+
+inter-subject-nlnso:
+  subjects: all
+  repetitions: 
+    train: all
+    validation: all
+    test: all
+
+  batch-size: 128
+  earlystopping:
+    patience: 15
+  optimizer:
+    name: Adam
+    args:
+      lr: 5.0e-5
+  loss:
+    train:
+      name: DynamicConfusionCrossEntropy
+      args:
+        num_classes: 41
+        warmup_epochs: 1
+    validation:
+      name: CrossEntropyLoss
+  epochs: 100 #100
+  amp: true
+  max_norm: 1.0e-1
+  log_to_tensorboard: true
+  verbose: true

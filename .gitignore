@@ -1,3 +1,7 @@
+# saving folders
+logs
+results
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]
@@ -77,6 +81,8 @@ target/
 
 # Jupyter Notebook
 .ipynb_checkpoints
+*.ipynb
+!notebooks/*.ipynb
 
 # IPython
 profile_default/
