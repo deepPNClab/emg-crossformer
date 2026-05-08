@@ -38,7 +38,7 @@ class Conv2d_Circular8(nn.Module):
         return y
 
 
-# %% Convolution to reduce parameter number
+# Convolution to reduce parameter number
 class SeparableConv2d(nn.Module):
     def __init__(
         self,

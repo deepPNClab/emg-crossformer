@@ -325,7 +325,22 @@ def train(
                         else:
                             for i in range(len(X)):
                                 X[i] = X[i].to(device=device)
-                                X[i] = augmenter(X[i])
+
+                            # NOTE: This part covers the cases investigated in the study
+                            #       not all possible combinations of input modalities
+                            X2 = torch.cat(X, dim=1)
+                            X2 = augmenter(X2)
+                            if len(X)>2:
+                                X[0] = X2[:,:12]
+                                X[1] = X2[:,12:12+36]
+                                X[2] = X2[:,12+36:]
+                            elif len(X)==2:
+                                if train_dataloader.dataset.split_upperarm_channels:
+                                    X[0] = X2[:,:8]
+                                    X[1] = X2[:,8:12]
+                                else:
+                                    X[0] = X2[:,:12]
+                                    X[1] = X2[:,12:]
                     else:
                         for i in range(len(X)):
                             X[i] = X[i].to(device=device)

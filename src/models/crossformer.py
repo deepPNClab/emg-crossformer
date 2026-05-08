@@ -4,12 +4,11 @@ import torch.nn.functional as F
 from torch import Tensor
 
 from ..utils import _reset_seed
+from ..handcrafted import extract_all_features_pt
 from .layers import PositionalEmbedding
 from .params import CROSSFORMER_SETTING, DECODER_LAYER_DEFAULT
 
-__all__ = [
-    "EMGCrossFormer"
-]
+__all__ = ["EMGCrossFormer"]
 
 class EMGCrossFormer(nn.Module):
 
@@ -20,7 +19,9 @@ class EMGCrossFormer(nn.Module):
         encoder1_args: dict = CROSSFORMER_SETTING['enc1'],
         encoder2_args: dict = CROSSFORMER_SETTING['enc2'],
         decoder_args:  dict = CROSSFORMER_SETTING['dec'],
-        seed:           int = None 
+        seed:           int = None,
+        mean_hc:      float = None,
+        std_hc:       float = None,
     ):
         _reset_seed(seed)
         super(EMGCrossFormer, self).__init__()
@@ -28,7 +29,7 @@ class EMGCrossFormer(nn.Module):
         self.encoder2 = FeatureExtractor(**encoder2_args)
 
         self.positional_embedding = PositionalEmbedding(embedding_size)
-        self.null_token = torch.nn.Parameter(torch.randn(1, embedding_size))
+        self.mode_token = torch.nn.Parameter(torch.randn(1, embedding_size))
 
         # set specific decoding layer for the transformer decoder
         if decoder_args.get("decoder_layer", DECODER_LAYER_DEFAULT)['activation'] == "swiglu":
@@ -44,7 +45,8 @@ class EMGCrossFormer(nn.Module):
         )
 
         _reset_seed(seed)
-        self.class_queries = torch.nn.Parameter(torch.randn(nqueries, embedding_size))
+        self.nqueries = nqueries
+        self.class_queries = torch.nn.Parameter(torch.randn(nqueries, embedding_size), requires_grad=True)
         self.decoder = nn.TransformerDecoder(
             decoder_layer = pointer_to_decoder_layer(
                 batch_first=True,
@@ -54,34 +56,91 @@ class EMGCrossFormer(nn.Module):
             norm = decoder_args.get("norm", None)
         )
 
+        # Reinitialize each decoder layer
+        for i in range(decoder_args.get("num_layers", 4)):
+            self.decoder.layers[i] = pointer_to_decoder_layer(
+                batch_first=True,
+                **decoder_args.get("decoder_layer", DECODER_LAYER_DEFAULT)
+            )
+
         self.mlp_classifier = nn.Sequential(
             nn.Linear(embedding_size, embedding_size),
             nn.ReLU(),
             nn.Linear(embedding_size, 1)
         )
 
+        # Auxiliary classifier for the Encoder and the Fuser
+        self.aux_classifier_enc = nn.Linear(embedding_size, nqueries)
+        self.aux_classifier_fuse = nn.Linear(embedding_size, nqueries)
+
+        # Auxiliary linear layer for the hand crafted features
+        self.hand_linear = nn.Linear(embedding_size, 29*12)
+
+        # buffers for standardizing hand crafted features
+        self.register_buffer("hand_mean", mean_hc)
+        self.register_buffer("hand_std", std_hc)
+
     
     def forward(self, x1: torch.Tensor, x2: torch.Tensor = None):
         # input are expected to be
-        # x1 = [B, 8, 150] , x2 = [B, 4, 150] if available
+        # x1 = [B, 8, 150] , x2 = [B, 4, 150] for only sEMG
+        # x1 = [B, 12, 150] , x2 = [B, 36, 150] for sEMG + IMU
+
         B = x1.shape[0]
-        feat1 = self.encoder1(x1)                        # [B, L1, embed]
+        ch1, ch2 = x1.shape[1], x2.shape[1]
+
+        feat1 = self.encoder1(x1) # [B, L1, embed]
+
+        if self.training:
+            # Auxiliary Signal 1: encoder 1 classification and contrastive loss
+            enc_pooled = feat1.mean(dim=1) 
+            logits_aux_enc = self.aux_classifier_enc(enc_pooled)
+        
+        feat1 += self.positional_embedding(feat1)
         
         if x2 is not None:
-            feat2 = self.encoder2(x2)                    # [B, L2, embed]
-            feat2 += self.null_token.expand(B, -1, -1) 
-            feat2 += self.positional_embedding(feat2) 
+            feat2 = self.encoder2(x2) # [B, L2, embed]
+            
+            if self.training:
+                # Auxiliary Signal 2: encoder 2 contrastive loss
+                enc_pooled_2 = feat2.mean(dim=1)  
+            
+            feat2 += self.mode_token.expand(B, -1, -1) 
+            feat2 += self.positional_embedding(feat2)
         else:
-            feat2 = self.null_token.expand(B, -1, -1) 
+            feat2 = self.mode_token.expand(B, -1, -1)
 
-        feat1 += self.positional_embedding(feat1) 
+        fused = self.fuser(feat1, memory=feat2) # [B, L1, embed]
 
-        fused = self.fuser(feat1, memory=feat2)          # [B, L1, embed]
+        if self.training:
+            # Auxiliary Signal 3: fused classification and contrastive loss
+            fuse_pooled = fused.mean(dim=1)
+            logits_aux_fuse = self.aux_classifier_fuse(fuse_pooled)
+
         Q = self.class_queries.expand(B, -1, -1)
 
-        Y = self.decoder(Q, memory=fused)                # [B, nquery, embed]
-        logits = self.mlp_classifier(Y).squeeze(-1)      # [B, nquery=nclasses]
-        return logits
+        Y = self.decoder(Q, memory=fused) # [B, nquery, embed]
+        logits = self.mlp_classifier(Y).squeeze(-1) # [B, nquery=nclasses]
+
+        if self.training:
+            # extract and scale handcrafted features
+            if ch1 == 8 and ch2 == 4:
+                hand_feat = extract_all_features_pt(torch.cat((x1, x2), 1))
+            else:
+                hand_feat = extract_all_features_pt(x1)
+            hand_feat = (hand_feat - self.hand_mean)/(self.hand_std + 1e-8)
+            
+            Ymean = Y.mean(dim=1)
+            hand_pred = self.hand_linear(Ymean)
+
+            return (
+                logits, Ymean,
+                logits_aux_enc, logits_aux_fuse,
+                hand_feat, hand_pred,
+                enc_pooled, enc_pooled_2
+            )
+        else:
+            return logits
 
 
 class DepthwiseBlock(nn.Module):
@@ -90,10 +149,10 @@ class DepthwiseBlock(nn.Module):
         self,
         channels,
         depthwise_multiplier = 2,
-        kernel_length        = 5,
-        pooling_length       = 4,
+        kernel_length        = 41,
+        pooling_length       = 2,
         pooling_stride       = 2,
-        dropout_rate         = 0.1,
+        dropout_rate         = 0.025,
         elu_alpha            = .1,
         batch_momentum       = 0.25,
         seed                 = None
@@ -134,9 +193,9 @@ class FeatureExtractor(nn.Module):
 
     def __init__(
         self,
-        input_dimension: tuple[int, int] = (8, 150),
+        input_dimension: tuple[int, int] = (8, 200),
         block_number: int = 2,
-        embedding_dimension: int = 380,
+        embedding_dimension: int = 256,
         encoder_block_args: dict = None,
         seed: int = None
     ):
@@ -159,7 +218,13 @@ class FeatureExtractor(nn.Module):
             torch.randn(1,channels, signal_length)
         )
         
-        self.linear_projector = nn.Linear(self.depthwise_output[1], embedding_dimension)
+        #self.linear_projector = nn.Linear(self.depthwise_output[1], embedding_dimension)
+        self.linear_projector = nn.Sequential(
+            nn.Linear(self.depthwise_output[1], embedding_dimension),
+            nn.LeakyReLU(),
+            nn.Linear(embedding_dimension, embedding_dimension)
+        )
+
 
     @torch.no_grad()
     def _get_output_dimension(self, x):

@@ -63,7 +63,7 @@ import torch
 
 import warnings
 from tqdm import tqdm
-from .utils import _reset_seed
+from .utils import _reset_seed, _interpolate_nans
 
 __all__ = ["EMGDataset"]
 
@@ -99,8 +99,11 @@ class EMGDataset(torch.utils.data.Dataset):
         
         self,
         
-        # selection arguments
+        # path arguments
         dataroot: str,
+        glob_pattern: str = "**/*.pickle",
+
+        # selection arguments
         databases: list or str = "all",
         subjects: dict or list or str = "all",
         repetitions: str or list = "all",
@@ -122,6 +125,8 @@ class EMGDataset(torch.utils.data.Dataset):
         cached: bool = True,
         keep_only_forearm_channels: bool = False,
         split_upperarm_channels: bool = True,
+        include_imu: bool = False,
+        include_gaze: bool = False,
         verbose: bool = True,
         seed: int = None
     ):
@@ -160,10 +165,12 @@ class EMGDataset(torch.utils.data.Dataset):
         self.verbose = verbose
         self.keep_only_forearm_channels = keep_only_forearm_channels
         self.split_upperarm_channels = split_upperarm_channels
+        self.include_imu = include_imu
+        self.include_gaze = include_gaze
         self.seed = seed
         
         # identify all ninapro emg files within the dataroot file
-        self.files = glob.glob(os.sep.join([dataroot,'**/*.pickle']), recursive=True)
+        self.files = glob.glob(os.sep.join([dataroot, glob_pattern]), recursive=True)
         self.curr_files = []
 
         # build the dataset for the first time
@@ -621,12 +628,10 @@ class EMGDataset(torch.utils.data.Dataset):
         """
 
         # rename some keys for DB 10
-        if 'regrasp' in data.keys():  
-            data['regrasp'] = data['restimulus']
-            del data['regrasp']
-        if 'regrasprepetition' in data.keys():  
-            data['regrasprepetition'] = data['rerepetition']
-            del data['regrasprepetition']
+        if 'regrasp' in data.keys():
+            data["restimulus"] = data.pop("regrasp")
+        if 'reobjectrepetition' in data.keys():  
+            data['rerepetition'] = data.pop('reobjectrepetition')
 
         # adjust class values fod DB 4
         if filename is not None:
@@ -666,6 +671,8 @@ class EMGDataset(torch.utils.data.Dataset):
             else:
                 new_t = np.linspace(0, emg.shape[-1]-1, math.ceil(emg.shape[-1]/(fs/self.resampling_freq)))
                 emg_filt_res = signal.resample(emg_filt, len(new_t), axis=-1)
+        else:
+            emg_filt_res = emg_filt
         
         # rms rectification
         if self.rectify:
@@ -684,7 +691,7 @@ class EMGDataset(torch.utils.data.Dataset):
         data_keys = list(data.keys())
         for key in data_keys:
             if key == 'emg':
-                data['emg'] = torch.from_numpy(emg_filt_res_rms).to(dtype=torch.float32)
+                data[key] = torch.from_numpy(emg_filt_res_rms).to(dtype=torch.float32)
             elif key in ['restimulus', 'rerepetition']:
                 if data[key].shape[-1] < emg.shape[1]:
                     data[key] = np.pad(
@@ -696,6 +703,29 @@ class EMGDataset(torch.utils.data.Dataset):
                 elif data[key].shape[-1] > emg.shape[1]:
                     data[key] = data[key][:emg.shape[-1]]
                 data[key] = torch.from_numpy(data[key][new_t])
+            elif key in ['acc', 'tobiiacc', 'gazepoint3D', 'gazepoint']: # added acc and gaze data
+                acc = data[key].T
+
+                if key == 'tobiiacc':
+                    acc /= 10
+                if key == 'gazepoint3D':
+                    acc = _interpolate_nans(acc)
+                    acc = np.sign(acc) * np.log1p(np.abs(acc))
+                if key == 'gazepoint':
+                    acc = _interpolate_nans(acc)
+                    acc /= 10
+
+                if self.resampling_freq != fs:
+                    if (
+                        np.mod(fs/self.resampling_freq, 1) == 0
+                        or np.mod(self.resampling_freq/fs, 1) == 0
+                    ):
+                        acc_res = signal.resample_poly(acc, up=up, down=down, axis=-1)
+                    else:
+                        acc_res = signal.resample(acc, len(new_t), axis=-1)
+                else:
+                    acc_res = acc
+                data[key] = torch.from_numpy(acc_res).to(dtype=torch.float32)
             else:
                 data.pop(key, None)
 
@@ -712,7 +742,7 @@ class EMGDataset(torch.utils.data.Dataset):
         Returns
         -------
         x : Tensor or tuple
-            EMG window (channels × time).
+            EMG window (channels x time).
         y : int (optional)
             Gesture label if `supervised=True`.
         """
@@ -729,7 +759,21 @@ class EMGDataset(torch.utils.data.Dataset):
         if self.keep_only_forearm_channels:
             x = x[:8]
         elif self.split_upperarm_channels:
-            x = (x[:8], x[8:])
+            x = [x[:8], x[8:]]
+        
+        if self.include_imu:
+            acc = self.cached_emg[sample_idx[0]]['acc'][:,sample_idx[4]:sample_idx[5]]
+            if self.split_upperarm_channels:
+                x = [x[0], x[1], acc]
+            else:
+                x = [x, acc]
+        
+        if self.include_gaze:
+            gaze = self.cached_emg[sample_idx[0]]['gazepoint'][:,sample_idx[4]:sample_idx[5]]
+            if isinstance(x, list):
+                x.append(gaze)
+            else:
+                x = [x, gaze]
 
         if self.supervised:
             y = sample_idx[-1]

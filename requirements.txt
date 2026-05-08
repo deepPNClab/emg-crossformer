@@ -7,3 +7,4 @@ tqdm>=4.65
 pyyaml>=6.0
 scikit-learn>=1.3
 tensorboard>=2.13
+pywt

@@ -56,7 +56,17 @@ def create_loso_subject_split(
     
     return partition_list
         
+def _interpolate_nans(arr):
+    arr_interp = arr.copy()
+    n_channels, n_time = arr.shape
     
+    for chan in range(n_channels):
+        y = arr[chan]
+        x = np.arange(len(y))
+        mask = ~np.isnan(y)
+        arr_interp[chan] = np.interp(x, x[mask], y[mask]) 
+        
+    return arr_interp
 
 def create_nested_kfold_subject_split(
     subj: int or list[int], 

@@ -870,6 +870,90 @@ def warp_signal(
     return x_warped_final
 
 
+def warp_signal_2(
+    x: torch.Tensor,
+    segments: int = 10,
+    stretch_strength: float = 2.0,
+    squeeze_strength: float = 0.5,
+    batch_equal: bool = True,
+) -> torch.Tensor:
+    """
+    Stretch and squeeze portions of a tensor along the last dimension.
+    
+    The last two dimensions of `x` are assumed to represent
+    (channels, samples). The signal is divided into `segments`; a random
+    subset is stretched and another subset is squeezed according to
+    `stretch_strength` and `squeeze_strength`. The result is resampled
+    to the original length using PCHIP interpolation. Output has the
+    same shape as input.
+    
+    Parameters
+    ----------
+    x : torch.Tensor
+        Input tensor of shape [..., channels, samples].
+    
+    segments : int, optional
+        Number of segments to divide the last dimension into. Default is 10.
+    
+    stretch_strength : float, optional
+        Factor to stretch selected segments. Default is 2.0.
+    
+    squeeze_strength : float, optional
+        Factor to squeeze selected segments. Default is 0.5.
+    
+    batch_equal : bool, optional
+        If True, the same warp is applied to all batch elements. Default is True.
+    
+    Returns
+    -------
+    torch.Tensor
+        Warped tensor with the same shape as `x`.
+    """
+    Ndim = len(x.shape)
+    x_warped_final = torch.empty_like(x, device=x.device)
+
+    if batch_equal or Ndim < 3:
+        device = x.device
+        N = x.shape[-1]
+
+        # --- vectorized segment computation (all torch, no numpy) ---
+        seg_range = torch.arange(segments)
+        boundaries = torch.linspace(0, N, segments + 1).long()
+        Lseg = boundaries[1:] - boundaries[:-1]  # length of each segment
+
+        n_stretch = random.randint(1, segments // 2)
+        perm = torch.randperm(segments)
+        stretch_mask = torch.zeros(segments, dtype=torch.bool)
+        stretch_mask[perm[:n_stretch]] = True
+
+        factors = torch.where(stretch_mask, stretch_strength, squeeze_strength)
+        new_lens = torch.ceil(Lseg.float() * factors).long().clamp(min=2)
+
+        # --- build warped grid in one shot ---
+        pieces = []
+        cum = boundaries.float()
+        for i in range(segments):
+            t = torch.linspace(cum[i], cum[i + 1], new_lens[i] + 1)[:-1]
+            pieces.append(t)
+        pieces[-1] = torch.cat([pieces[-1], cum[-1:]])  # include endpoint
+        new_tgrid = torch.cat(pieces).to(device)
+
+        old_tgrid = torch.arange(N, dtype=torch.float, device=device)
+        uniform_new = torch.linspace(0, old_tgrid[-1], new_tgrid.shape[0], device=device)
+        composed_grid = torch_pchip(uniform_new, new_tgrid.unsqueeze(0), old_tgrid).squeeze(0)
+        composed_grid = composed_grid.clamp(0, N - 1)
+        x_warped_final = torch_pchip(old_tgrid, x, composed_grid)
+
+    else:
+        # Recursively call until second to last dim is reached
+        for i in range(x.shape[0]):
+            x_warped_final[i] = warp_signal(
+                x[i], segments, stretch_strength, squeeze_strength, batch_equal
+            )
+
+    return x_warped_final
+
+
 def crop_and_resize(
     x: torch.Tensor,
     segments: int = 10,
