@@ -7,7 +7,7 @@ Official repository for the paper:
 
 ## EMG-CrossFormer
 
-EMG-CrossFormer is a multimodal model for hand gesture decoding. Representations ($\mathbf{z}_{\text{enc}_m}$) from an arbitrary number of unimodal encoder backbones are progressively fused through cascaded transformer decoder layers into a shared representation ($\mathbf{z}_{\text{fuse}}$). Learnable hand movement queries then decode $\mathbf{z}_{\text{fuse}}$ into $\mathbf{z}_{\text{dec}}$, from which a shared FFN produces the final gesture predictions.
+EMG-CrossFormer is a multimodal model for hand gesture decoding. Representations ($\mathbf{z}\_{\text{enc}\_m}$) from an arbitrary number of unimodal encoder backbones are progressively fused through cascaded transformer decoder layers into a shared representation ($\mathbf{z}\_{\text{fuse}}$). Learnable hand movement queries then decode $\mathbf{z}\_{\text{fuse}}$ into $\mathbf{z}\_{\text{dec}}$, from which a shared FFN produces the final gesture predictions.
 
 <h1 align="center">
   <img src=Figures/emgcrossformer.png width="700">
