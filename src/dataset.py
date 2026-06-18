@@ -38,7 +38,7 @@ At runtime:
     __getitem__ retrieves the corresponding EMG window from the cached
     signal and returns:
 
-        x : EMG window (channels × time)
+        x : EMG window (channels x time)
         y : gesture label (if supervised=True)
 
 Notes
@@ -104,10 +104,10 @@ class EMGDataset(torch.utils.data.Dataset):
         glob_pattern: str = "**/*.pickle",
 
         # selection arguments
-        databases: list or str = "all",
-        subjects: dict or list or str = "all",
-        repetitions: str or list = "all",
-        classes: str or list = "all",
+        databases: list | str = "all",
+        subjects: dict | list | str = "all",
+        repetitions: str | list = "all",
+        classes: str | list = "all",
         
         # preprocessing arguments
         bandpass_edges: list[int, int] = (20, 500),
@@ -181,10 +181,10 @@ class EMGDataset(torch.utils.data.Dataset):
 
     def select_samples_from_loaded(
         self,
-        databases: list or str = "all",
-        subjects: dict or list or str = "all",
-        repetitions: str or list = "all",
-        classes: str or list = "all",
+        databases: list | str = "all",
+        subjects: dict | list | str = "all",
+        repetitions: str | list = "all",
+        classes: str | list = "all",
     ):
         """
         Filter samples from the already loaded dataset.
@@ -669,8 +669,15 @@ class EMGDataset(torch.utils.data.Dataset):
                     up, down = 1.0, fs/self.resampling_freq
                 emg_filt_res = signal.resample_poly(emg_filt, up=up, down=down, axis=-1)
             else:
-                new_t = np.linspace(0, emg.shape[-1]-1, math.ceil(emg.shape[-1]/(fs/self.resampling_freq)))
-                emg_filt_res = signal.resample(emg_filt, len(new_t), axis=-1)
+                # for DB10 initially we uses signal.resample
+                # However, this is too slow so we switch to signal_poly
+                # The if is kept keep trace of that 
+                # new_t = np.linspace(0, emg.shape[-1]-1, math.ceil(emg.shape[-1]/(fs/self.resampling_freq)))
+                # emg_filt_res = signal.resample(emg_filt, len(new_t), axis=-1)
+                ratio_up, ratio_down = int(self.resampling_freq), int(fs)
+                common = math.gcd(ratio_up, ratio_down)
+                up, down = ratio_up // common , ratio_down // common
+                emg_filt_res = signal.resample_poly(emg_filt, up=up, down=down, axis=-1)
         else:
             emg_filt_res = emg_filt
         
@@ -691,7 +698,10 @@ class EMGDataset(torch.utils.data.Dataset):
         data_keys = list(data.keys())
         for key in data_keys:
             if key == 'emg':
-                data[key] = torch.from_numpy(emg_filt_res_rms).to(dtype=torch.float32)
+                try:
+                    data[key] = torch.from_numpy(emg_filt_res_rms).to(dtype=torch.float32)
+                except Exception:
+                    data[key] = torch.from_numpy(emg_filt_res_rms.astype(np.float64)).to(dtype=torch.float32)
             elif key in ['restimulus', 'rerepetition']:
                 if data[key].shape[-1] < emg.shape[1]:
                     data[key] = np.pad(
@@ -716,13 +726,14 @@ class EMGDataset(torch.utils.data.Dataset):
                     acc /= 10
 
                 if self.resampling_freq != fs:
-                    if (
-                        np.mod(fs/self.resampling_freq, 1) == 0
-                        or np.mod(self.resampling_freq/fs, 1) == 0
-                    ):
-                        acc_res = signal.resample_poly(acc, up=up, down=down, axis=-1)
-                    else:
-                        acc_res = signal.resample(acc, len(new_t), axis=-1)
+                    # if (
+                    #     np.mod(fs/self.resampling_freq, 1) == 0
+                    #     or np.mod(self.resampling_freq/fs, 1) == 0
+                    # ):
+                    #     acc_res = signal.resample_poly(acc, up=up, down=down, axis=-1)
+                    # else:
+                    #     #acc_res = signal.resample(acc, len(new_t), axis=-1)
+                    acc_res = signal.resample_poly(acc, up=up, down=down, axis=-1)
                 else:
                     acc_res = acc
                 data[key] = torch.from_numpy(acc_res).to(dtype=torch.float32)

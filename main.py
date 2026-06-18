@@ -1,6 +1,7 @@
 # class training
 import argparse
 import copy
+from joblib import dump
 from pathlib import Path
 import pickle
 import os
@@ -13,6 +14,7 @@ import torch.nn as nn
 from torch.utils.data import DataLoader
 
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.svm import SVC
 from sklearn.preprocessing import StandardScaler
 from sklearn.pipeline import Pipeline
 from sklearn.model_selection import GridSearchCV, StratifiedKFold
@@ -84,6 +86,8 @@ class SessionTrainer(object):
 
             # handle train path (/mode/model/subject)
             idx = n + 1 # starting from subject 1
+            #if self.configs['main']['database'] == 10 and idx < 14:
+            #    continue
             if 'nlnso' in self.mode:
                 idx = str(n//4 + 1) + '_' + str(n%5 + 1) # from 1 to outer/inner folds
             model_save_path = os.path.join(
@@ -114,7 +118,7 @@ class SessionTrainer(object):
                     print(f"training completed in {end_training_time - start_training_time:.2f} seconds")
 
                 self._save_results(result_dict, result_save_path)
-                self._save_results(model, model_save_path)
+                self._save_model_ml(model, model_save_path)
                 continue
 
 
@@ -323,7 +327,6 @@ class SessionTrainer(object):
         scheduler_to_init = getattr(torch.optim.lr_scheduler, scheduler_name)
         return scheduler_to_init(optimizer, **self.configs['train'][self.mode]['scheduler']['args'])
 
-
     def _get_optimizer(self, model):
         optim_name = self.configs['train'][self.mode]['optimizer']['name']
         if optim_name == 'Lamb':
@@ -426,6 +429,16 @@ class SessionTrainer(object):
                 'rf__max_depth': [None, 20, 30],
                 'rf__min_samples_split': [2, 5, 10],
             }
+        elif model_name == "SVC":
+            pipeline = Pipeline([
+                ('scaler', StandardScaler()),
+                ('svc', SVC(random_state=42))
+            ])
+            param_grid = {
+                'svc__C': [10, 100, 1000],
+                'svc__gamma': [0.001, 0.0001],
+                'svc__kernel': ["rbf"],
+            }
         else:
             raise ValueError('Machine Learning model not supported')
 
@@ -440,7 +453,7 @@ class SessionTrainer(object):
             param_grid=param_grid,
             cv=cv_strategy,
             scoring='balanced_accuracy',  
-            n_jobs=16,                    
+            n_jobs=24,                    
             refit=True,
             verbose=0                     
         )
@@ -528,6 +541,13 @@ class SessionTrainer(object):
         model.eval()
         torch.save(model.state_dict(), path)
     
+    def _save_model_ml(self, grid_obj, path):
+        # need to extract the best fitter before saving the model
+        # otherwise all gridsearch results will be stored
+        best_estimator = grid_obj.best_estimator_
+        out_file = Path(path).with_suffix(".pickle")
+        dump(best_estimator, out_file, compress=5)
+
     def _save_results(self, result, path):
         with open(path, 'wb') as f:
             pickle.dump(result, f, protocol=pickle.HIGHEST_PROTOCOL)

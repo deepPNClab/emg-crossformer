@@ -1,0 +1,6 @@
+fvcore
+matplotlib
+seaborn
+pandas
+statsmodels
+jupyterlab

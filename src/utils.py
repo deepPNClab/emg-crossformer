@@ -5,6 +5,11 @@ import random
 import yaml
 from decimal import Decimal, ROUND_HALF_UP
 
+def numpy_array_constructor(loader, node):
+    data = loader.construct_sequence(node, deep=True)
+    return np.array(data).astype(int)
+
+yaml.SafeLoader.add_constructor("!ndarray", numpy_array_constructor)
 
 def load_yaml(filename):
     with open(filename, "r") as file:

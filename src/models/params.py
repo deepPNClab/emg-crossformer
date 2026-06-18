@@ -57,7 +57,7 @@ CROSSFORMER_SETTING = {
             "dropout": 0.0,
             "activation": "swiglu"
         },
-        "num_layers": 8
+        "num_layers": 4
     }
 }
 

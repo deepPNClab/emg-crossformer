@@ -1,257 +1,128 @@
-# Running Training Sessions
+# EMG-CrossFormer: Multimodal Hand Gesture Recognition
 
-This guide explains how to clone the repository, set up the environment, configure experiments, and run training sessions.
+Official repository for the paper:
 
----
+> **Multimodal Hand Gesture Recognition with Cross-Attention and Learnable Queries: a Lightweight Approach**
+> *(under peer review — [preprint](https://arxiv.org/abs/XXXX.XXXXX))*
 
-# 1. Clone the Repository
+## EMG-CrossFormer
 
-Clone the repository into your working directory:
+EMG-CrossFormer is a multimodal model for hand gesture decoding. Representations ($\mathbf{z}_{\text{enc}_m}$) from an arbitrary number of unimodal encoder backbones are progressively fused through cascaded transformer decoder layers into a shared representation ($\mathbf{z}_{\text{fuse}}$). Learnable hand movement queries then decode $\mathbf{z}_{\text{fuse}}$ into $\mathbf{z}_{\text{dec}}$, from which a shared FFN produces the final gesture predictions.
 
+<h1 align="center">
+  <img src=Figures/emgcrossformer.png width="300">
+</h1><br>
+
+
+## Installation
+
+The code has only been tested with a Linux environment.
+To set up all the required dependencies, please follow the instructions below:
+
+* Clone the repository:
+  ```bash
+  git clone https://github.com/deepPNClab/emg-crossformer.git
+  cd emg-crossformer
+  ```
+
+* **(Recommended)** Create and activate a conda environment:
+  ```bash
+  conda create --name emgcrossformer python=3.11
+  conda activate emgcrossformer
+  ```
+
+* Install the dependencies:
+  ```bash
+  pip install -r requirements.txt
+  ```
+
+* Install extra dependencies for notebooks:
+  ```bash
+  pip install -r requirements-extra.txt
+  ```
+
+## Data Preparation
+
+Training data are openly available from [NinaPro](https://ninapro.hevs.ch/) (DB2, DB3, DB7) and [Harvard Dataverse](https://dataverse.harvard.edu/dataset.xhtml?persistentId=doi:10.7910/DVN/1Z3IOM) (DB10).
+
+**NinaPro (DB2, DB3, DB7)** — databases can be directly downloaded with `wget`. Example for DB3:
 ```bash
-git clone https://github.com/deepPNClab/emg-crossformer.git
-cd emg-crossformer
+seq 1 11 | xargs -n 1 -P 4 -I {} \
+  wget -c https://ninapro.hevs.ch/files/db3_Preproc/s{}_0.zip -P .
 ```
----
+Adapt the subject count and file name pattern for DB2 and DB7.
 
-# 2. Set Up the Environment
-
-Create a new Conda environment (Python 3.11 is recommended):
-
+**Harvard Dataverse (DB10)** — download `.mat` files only:
 ```bash
-conda create -n emgcrossformer python=3.11
+curl -s "https://dataverse.harvard.edu/api/datasets/:persistentId?persistentId=doi:10.7910/DVN/1Z3IOM" \
+  | jq -r '.data.latestVersion.files[] | select(.dataFile.filename | endswith(".mat")) | "\(.dataFile.filename) \(.dataFile.id)"' \
+  | while read -r name id; do
+      echo "Downloading $name"
+      curl -L -o "$name" "https://dataverse.harvard.edu/api/access/datafile/$id"
+    done
 ```
 
-Activate the environment:
+Once downloaded, unzip and organize files with the following structure:
 
-```bash
-conda activate emgcrossformer
+```
+DB_X/
+└── DBX_sY/
+    ├── SY_E1_A1.mat
+    ├── SY_E2_A1.mat  # if available
+    └── SY_E3_A1.mat  # if available
 ```
 
-Install the required dependencies:
+Finally, convert `.mat` files to `.pickle` format for faster loading using `convert_mat_to_pickle.py`. You should get:
 
-```bash
-pip install -r requirements.txt
+```
+DB_X/
+└── DBX_sY/
+    ├── SY_E1_A1.pickle
+    ├── SY_E2_A1.pickle  # if available
+    └── SY_E3_A1.pickle  # if available
 ```
 
----
+## Training
 
-# 3. Training Sessions
+Training is configured via YAML files in the [configs](configs) folder:
 
-This section explains how to configure and run a training session.
+| File | Purpose |
+|---|---|
+| `run.yaml` | Main session config: database, model, device, and paths to other config files |
+| `paths.yaml` | Filesystem paths used during training |
+| `model.yaml` | Model architecture and initialization hyperparameters |
+| `augmentation.yaml` | Data augmentation pipeline |
+| `dataloading.yaml` | Data preloading and preprocessing settings |
+| `train.yaml` | Training hyperparameters (learning rate, epochs, etc.) |
 
-## 3.1 Configure a Training Session
-
-All experiment settings are defined through **YAML configuration files** located in the `config/` folder.
-
-### `run.yaml`
-
-This file contains the **main session configuration**.
-
-Key parameters:
-
-* **mode** — evaluation protocol
-  Allowed values:
-
-  * `intra-subject`
-  * `inter-subject-loso`
-  * `inter-subject-nlnso`
-
-* **database** — dataset used during evaluation
-
-* **model** — model architecture to train
-
-* **device** — computation device (e.g. `cpu`, `cuda`).
-  Distributed Data Parallel (DDP) is currently **not supported**.
-
-* **yaml** — paths to the other configuration files used in the session.
-
----
-
-### `paths.yaml`
-
-Defines filesystem paths used during training:
-
-* path to the **Ninapro dataset**
-* directories used to save:
-
-  * trained model weights
-  * performance dictionaries
-  * TensorBoard logs
-
----
-
-### `model.yaml`
-
-Defines model initialization parameters.
-
-Each model is specified using:
-
-* a **key corresponding to the model class name**
-* a set of **parameters passed to the constructor**
-
-Example structure:
-
-```yaml
-EMGCrossFormer:
-  embedding_size: 128
-  nqueries: 41
-  ...
-```
-
----
-
-### `augmentation.yaml`
-
-Defines the **data augmentation pipeline** used during training.
-
-Key components:
-
-* **parameters** — arguments randomly sampled during augmentation
-* **augmenter** — augmentation strategy
-
-Each `augX` entry specifies a sequence of augmentations applied **in order**.
-
-The `p` list defines the **probability of selecting each augmentation sequence**.
-
-Example:
-
-```yaml
-augmenter:
-  aug1:
-    - add_noise_SNR
-    - warp_signal
-  aug2:
-    - identity
-  p:
-    - 0.7
-    - 0.3
-```
-
-In this example:
-
-* Each mini-batch has:
-
-  * **70% probability** of applying `aug1`
-  * **30% probability** of applying `aug2`
-* If `aug1` is selected:
-
-  * `add_noise_SNR` is applied
-  * then `warp_signal`
-* Parameters are randomly sampled from the `parameters` section.
-
----
-
-### `dataloading.yaml`
-
-Defines which data is **preloaded and preprocessed**.
-
-#### `preloading`
-
-Specifies:
-
-* **subjects**
-* **repetitions**
-* **classes**
-
-Rules:
-
-* Use `"all"` to load everything
-* Otherwise provide a **list of IDs**
-
-Examples:
-
-```yaml
-subjects: "all"
-repetitions: [1,2,3]
-classes: 41
-```
-
-Class handling notes:
-
-* Only **Ninapro exercises B and C** are used for supervised training.
-* They are **renumbered from 1 to 40**
-* **0 represents the rest class**
-
-#### `preprocessing`
-
-Defines preprocessing steps applied **before sample extraction**.
-
----
-
-### `train.yaml`
-
-Defines **training hyperparameters**, including:
-
-* maximum number of epochs
-* batch size
-* optimizer
-* learning rate
-* loss function
-* mixed precision training
-* gradient clipping
-
-It also allows specifying subsets of:
-
-* subjects
-* repetitions
-* classes
-
-A separate set of parameters is defined for each **evaluation protocol**, according to the `mode` specified in `run.yaml`.
-
----
-
-# 4. Run a Training Session
-
-Once the configuration is ready, start training from the project root:
+Once configured, start training from the project root:
 
 ```bash
 python3 main.py
 ```
 
-To run training with a **custom configuration file**:
+## Notebooks
 
-```bash
-python3 main.py -c /path/to/custom/run.yaml
-```
+Notebooks in the [notebooks](notebooks) folder can be used to reproduce the figures presented in the paper and run statistical analyses to compare models.
 
----
+## Extending with New Models
 
-# 5. Inspect Training Results
+Adding a new model is straightforward:
 
-After training completes, results are stored in two directories.
+1. Implement your model and place the script in [src/models](src/models)
+2. Add its initialization hyperparameters to [configs/model.yaml](configs/model.yaml)
+3. Set the model class name in [configs/run.yaml](configs/run.yaml)
+4. Run `main.py`
 
-## `logs/`
+## License
 
-Contains **TensorBoard event files** used to inspect training dynamics.
+Code is released under the [MIT License](LICENSE).
 
-Launch TensorBoard with:
+## Contributing
 
-```bash
-tensorboard --logdir logs
-```
+See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT.md).
 
----
+## Citing
 
-## `results/`
+The paper is currently under peer review. A preprint is available [here](https://arxiv.org/abs/XXXX.XXXXX).
 
-Contains:
-
-* the **best model weights**
-* a **performance dictionary** computed on the test set
-
-The performance dictionary includes:
-
-* logits
-* ground-truth labels
-* multi-class evaluation metrics
-
----
-
-# 6. Aggregate Results
-
-To summarize the results of a specific model and evaluation protocol:
-
-```bash
-python3 gather_results.py --path results --mode modality --model EMGCrossFormer
-```

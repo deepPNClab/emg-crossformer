@@ -29,7 +29,7 @@ class EMGCrossFormer2(nn.Module):
         std_hc:       float = None,
     ):
         _reset_seed(seed)
-        super(EMGCrossFormer, self).__init__()
+        super(EMGCrossFormer2, self).__init__()
         self.encoder1 = FeatureExtractor(**encoder1_args)
         self.encoder2 = FeatureExtractor(**encoder2_args)
         self.encoder3 = FeatureExtractor(**encoder3_args)
@@ -46,7 +46,7 @@ class EMGCrossFormer2(nn.Module):
         else:
             pointer_to_decoder_layer = nn.TransformerDecoderLayer
         
-        self.fuser = pointer_to_decoder_layer(
+        self.fuser1 = pointer_to_decoder_layer(
             batch_first=True,
             **decoder_args.get("decoder_layer", DECODER_LAYER_DEFAULT)
         )
@@ -92,13 +92,18 @@ class EMGCrossFormer2(nn.Module):
         self.register_buffer("hand_std", std_hc)
 
     
-    def forward(self, x1: torch.Tensor, x2: torch.Tensor = None):
+    def forward(
+        self,
+        x1: torch.Tensor,
+        x2: torch.Tensor = None,
+        x3: torch.Tensor = None
+    ):
         # input are expected to be
         # x1 = [B, 8, 150] , x2 = [B, 4, 150] for only sEMG
         # x1 = [B, 12, 150] , x2 = [B, 36, 150] for sEMG + IMU
 
         B = x1.shape[0]
-        ch1, ch2 = x1.shape[1], x2.shape[1]
+        ch1, ch2, ch3 = x1.shape[1], x2.shape[1], x3.shape[1]
 
         feat1 = self.encoder1(x1) # [B, L1, embed]
 
@@ -116,10 +121,10 @@ class EMGCrossFormer2(nn.Module):
                 # Auxiliary Signal 2: encoder 2 contrastive loss
                 enc_pooled_2 = feat2.mean(dim=1)  
             
-            feat2 += self.null_token.expand(B, -1, -1) 
+            feat2 += self.mode_token.expand(B, -1, -1) 
             feat2 += self.positional_embedding(feat2)
         else:
-            feat2 = self.null_token.expand(B, -1, -1)
+            feat2 = self.mode_token.expand(B, -1, -1)
 
 
         if x3 is not None:
