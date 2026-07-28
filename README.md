@@ -2,7 +2,7 @@
 
 Official repository for the paper:
 
-> **Multimodal Hand Gesture Recognition with Cross-Attention and Learnable Queries: a Lightweight Approach**
+> **Multimodal Surface EMG Hand Gesture Recognition Using Query-Based Transformers for Prosthetic Control**
 > *(under peer review — [preprint](https://arxiv.org/abs/2607.22779))*
 
 ## EMG-CrossFormer
