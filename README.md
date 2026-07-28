@@ -3,7 +3,7 @@
 Official repository for the paper:
 
 > **Multimodal Hand Gesture Recognition with Cross-Attention and Learnable Queries: a Lightweight Approach**
-> *(under peer review — [preprint](https://arxiv.org/abs/XXXX.XXXXX))*
+> *(under peer review — [preprint](https://arxiv.org/abs/2607.22779))*
 
 ## EMG-CrossFormer
 
@@ -124,5 +124,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and the [Code of Conduct](CODE_OF_CONDUCT
 
 ## Citing
 
-The paper is currently under peer review. A preprint is available [here](https://arxiv.org/abs/XXXX.XXXXX).
+The paper is currently under peer review. A preprint is available [here](https://arxiv.org/abs/2607.22779).
 
