@@ -1,0 +1,60 @@
+# use this yaml to parse dataloading parameters
+
+# every preprocessing step performed during file loading
+preprocessing:
+  bandpass_edges:
+    - 20
+    - 500
+  resampling_freq: 1000.0
+  rectify: false
+  rms_rectification_window_length: 10
+  window_length: 200
+  sliding_percentage: 0.1
+  balance_rest_class: true
+  supervised: true
+  cached: true
+  verbose: True
+
+# selection per set
+# classes value defines the range from 0 to N (classes) to be used during training
+# to use a specific subset of classes, write them as element of a list
+preloading:
+  DB2:
+    subjects: all
+    repetitions: all
+    classes: 41
+  
+  DB3:
+    subjects: all
+    repetitions: all
+    classes: 41
+  
+  DB4:
+    subjects: all
+    repetitions: all
+    classes: 41
+  
+  DB7:
+    subjects:
+      - 1
+      - 2
+      - 3
+      - 4
+      - 5
+      - 6
+      - 7
+      - 8
+      - 9
+      - 10
+      - 11
+      - 12
+      - 13
+      - 14
+      - 15
+      - 16
+      - 17
+      - 18
+      - 19
+      - 20
+    repetitions: all
+    classes: 41

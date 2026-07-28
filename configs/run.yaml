@@ -1,0 +1,13 @@
+# available modes are
+# intra-subject, inter-subject-loso, inter-subject-nlnso
+mode: intra-subject
+database: 2
+model: EMGCrossFormer
+device: 'cuda:0'
+seed: 42
+yaml:
+  paths: configs/paths.yaml
+  dataloading: configs/dataloading.yaml
+  model: configs/model.yaml
+  augmentation: configs/augmentation.yaml
+  train: configs/train.yaml

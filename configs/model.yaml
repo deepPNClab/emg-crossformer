@@ -1,0 +1,67 @@
+# use this yaml to set the parameters of each model
+# The first key must be the name of the model class
+# other keys must be the name of the model arguments
+
+EMGCrossFormer:
+  embedding_size: 128
+  nqueries: 41
+  encoder1_args:
+    input_dimension:
+      - 8
+      - 200
+    block_number: 2
+    embedding_dimension: 128
+    encoder_block_args:
+      depthwise_multiplier: 2
+      kernel_length: 41
+      pooling_length: 4
+      pooling_stride: 2
+      dropout_rate: 0.05
+      elu_alpha: 0.1
+      batch_momentum: 0.25
+    seed: 42
+    
+  encoder2_args:
+    input_dimension:
+      - 4
+      - 200
+    block_number: 2
+    embedding_dimension: 128
+    encoder_block_args:
+      depthwise_multiplier: 2
+      kernel_length: 41
+      pooling_length: 4
+      pooling_stride: 2
+      dropout_rate: 0.05
+      elu_alpha: 0.1
+      batch_momentum: 0.25
+    seed: 42 
+    
+  decoder_args:
+    decoder_layer:
+      d_model: 128
+      nhead: 8
+      dim_feedforward: 128
+      dropout: 0.0
+      activation: swiglu
+    num_layers: 4
+    
+  seed: 42
+
+
+ResNet1D:
+  nb_classes: 41
+  Chans: 12
+  Samples: 200
+  Layers:
+    - 2
+    - 2
+    - 2
+    - 2
+  inplane: 32
+  kernLength: 5
+  seed: 42
+
+
+MKCNN:
+  number_of_classes: 41
